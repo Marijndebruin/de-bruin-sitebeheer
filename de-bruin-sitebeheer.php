@@ -2,7 +2,7 @@
 /**
  * Plugin Name: De Bruin Sitebeheer
  * Plugin URI:  https://github.com/Marijndebruin/de-bruin-sitebeheer
- * Description: Laat Claude via de MCP Adapter aan de site werken: pagina's, SEO, YOOtheme, menu's, media, redirects, caches en backups. In gebruik op valleedelignac.com, nogarette.nl en dutchartoriginals.nl.
+ * Description: Laat Claude via de MCP Adapter aan de site werken: pagina's, SEO, YOOtheme, menu's, media, redirects, caches en backups.
  * Version:     1.7.0
  * Requires at least: 6.9
  * Requires PHP: 8.1
@@ -44,8 +44,9 @@ if ( ! function_exists( 'mma_can_set_status' ) ) {
 }
 
 /**
- * YOOtheme renders builder props without escaping, so users without unfiltered_html
- * get every string run through kses and script URLs removed.
+ * YOOtheme renders builder props without escaping, so for users without unfiltered_html
+ * new input is run through kses and script URLs are removed. Only apply this to incoming
+ * values, never to a whole stored tree: that would rewrite content the user did not touch.
  */
 if ( ! function_exists( 'mma_sanitize_builder_value' ) ) {
     function mma_sanitize_builder_value( $value ) {
@@ -65,7 +66,10 @@ if ( ! function_exists( 'mma_sanitize_builder_value' ) ) {
         if ( ! is_string( $value ) ) {
             return $value;
         }
-        $value   = wp_kses_post( $value );
+        // Plain text and URLs skip kses, which would turn & into &amp;.
+        if ( false !== strpos( $value, '<' ) ) {
+            $value = wp_kses_post( $value );
+        }
         $compact = strtolower( preg_replace( '~[\x00-\x20]+~', '', html_entity_decode( $value, ENT_QUOTES | ENT_HTML5 ) ) );
         if ( preg_match( '~^(javascript|vbscript):|^data:text/html~', $compact ) ) {
             return '';
@@ -122,7 +126,6 @@ if ( ! function_exists( 'ng_save_builder_json' ) ) {
         if ( ! isset( $builder_json['children'] ) || ! is_array( $builder_json['children'] ) ) {
             return new WP_Error( 'invalid_root', 'Root node mist een geldige "children" array.' );
         }
-        $builder_json = mma_sanitize_builder_value( $builder_json );
 
         $encoded = wp_json_encode( $builder_json, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
         if ( false === $encoded ) {
@@ -1091,7 +1094,7 @@ add_action( 'wp_abilities_api_init', function () {
                 return [ 'success' => false, 'post_id' => $post_id, 'inserted_index' => -1, 'message' => $builder_json->get_error_message() ];
             }
 
-            $new_section = ng_build_yootheme_block( $input['block_type'], $input['block_params'] );
+            $new_section = ng_build_yootheme_block( $input['block_type'], mma_sanitize_builder_value( $input['block_params'] ) );
             if ( is_wp_error( $new_section ) ) {
                 return [ 'success' => false, 'post_id' => $post_id, 'inserted_index' => -1, 'message' => $new_section->get_error_message() ];
             }

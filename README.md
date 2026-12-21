@@ -2,12 +2,6 @@
 
 WordPress-plugin waarmee Claude via de MCP Adapter aan een site werkt: pagina's en berichten, Yoast-SEO, YOOtheme-builder en -thema-instellingen, menu's, media, redirects, llms.txt, caches en backups. De functies zijn geregistreerd via de WordPress Abilities API en heten `my-site/...` (die namen zijn uit de tijd dat de plugin My MCP Abilities heette en blijven zo, zodat bestaande koppelingen blijven werken).
 
-In gebruik op:
-
-- valleedelignac.com
-- nogarette.nl
-- dutchartoriginals.nl (nu nog de testomgeving nieuw.dutchartoriginals.nl)
-
 ## Wat er op een site moet staan
 
 1. **MCP Adapter** van WordPress: https://github.com/WordPress/mcp-adapter (zip uit de laatste release).

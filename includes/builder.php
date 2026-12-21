@@ -888,6 +888,11 @@ add_action( 'wp_abilities_api_init', function () {
             return $ok;
         },
         'execute_callback'    => function ( $input ) {
+            foreach ( [ 'props', 'node' ] as $key ) {
+                if ( isset( $input[ $key ] ) ) {
+                    $input[ $key ] = mma_sanitize_builder_value( $input[ $key ] );
+                }
+            }
             $action = (string) $input['action'];
             $loaded = mma_yt_load_page( $input['post_id'] );
             if ( is_wp_error( $loaded ) ) {
