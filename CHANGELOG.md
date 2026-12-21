@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.1
+
+- Beveiliging: zoek-en-vervang slaat alleen nog op voor accounts met `unfiltered_html` (beheerders); anderen kunnen een dry run doen. Een vervanging kan uit losse stukjes of regex-terugverwijzingen alsnog een script samenstellen, dus alleen de vervangtekst filteren was niet genoeg.
+
 ## 1.7.0
 
 - Nieuwe naam: De Bruin Sitebeheer (was My MCP Abilities). De map heet nu `de-bruin-sitebeheer`; de functienamen (`my-site/...`) zijn gelijk gebleven.

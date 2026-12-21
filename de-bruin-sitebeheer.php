@@ -3,7 +3,7 @@
  * Plugin Name: De Bruin Sitebeheer
  * Plugin URI:  https://github.com/Marijndebruin/de-bruin-sitebeheer
  * Description: Laat Claude via de MCP Adapter aan de site werken: pagina's, SEO, YOOtheme, menu's, media, redirects, caches en backups.
- * Version:     1.7.0
+ * Version:     1.7.1
  * Requires at least: 6.9
  * Requires PHP: 8.1
  * Tested up to: 7.2

@@ -93,7 +93,7 @@ function mma_search_args( $input ) {
     }
     $args = [
         'search'  => $search,
-        'replace' => isset( $input['replace'] ) ? mma_sanitize_builder_value( (string) $input['replace'] ) : '',
+        'replace' => isset( $input['replace'] ) ? (string) $input['replace'] : '',
         'regex'   => ! empty( $input['regex'] ),
         'ci'      => ! empty( $input['case_insensitive'] ),
     ];
@@ -456,6 +456,11 @@ add_action( 'wp_abilities_api_init', function () {
                 return mma_result( false, $args->get_error_message() );
             }
             $dry_run = ! isset( $input['dry_run'] ) || (bool) $input['dry_run'];
+            // Replacements can assemble markup from harmless pieces (or regex backreferences),
+            // so filtering the replacement text is not enough: saving needs unfiltered_html.
+            if ( ! $dry_run && ! current_user_can( 'unfiltered_html' ) ) {
+                return mma_result( false, 'Opslaan via zoek-en-vervang kan alleen met het recht unfiltered_html (beheerder). Een dry run kan wel.' );
+            }
 
             $ids = ! empty( $input['post_ids'] ) ? array_map( 'intval', $input['post_ids'] ) : get_posts( [
                 'post_type'   => [ 'page', 'post' ],
