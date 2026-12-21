@@ -880,7 +880,12 @@ add_action( 'wp_abilities_api_init', function () {
         'output_schema'       => $out,
         'permission_callback' => function ( $input ) {
             $post_id = isset( $input['post_id'] ) ? (int) $input['post_id'] : 0;
-            return $post_id ? current_user_can( 'edit_post', $post_id ) : current_user_can( 'edit_pages' );
+            $ok      = $post_id ? current_user_can( 'edit_post', $post_id ) : current_user_can( 'edit_pages' );
+            if ( $ok && 'copy' === ( $input['action'] ?? '' ) ) {
+                $source = (int) ( $input['source_post_id'] ?? 0 );
+                $ok     = $source && current_user_can( 'edit_post', $source );
+            }
+            return $ok;
         },
         'execute_callback'    => function ( $input ) {
             $action = (string) $input['action'];

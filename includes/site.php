@@ -595,6 +595,9 @@ add_action( 'wp_abilities_api_init', function () {
                 if ( ! post_type_exists( $type ) ) {
                     return mma_result( false, 'Onbekend post type.' );
                 }
+                if ( ! current_user_can( get_post_type_object( $type )->cap->edit_posts ) ) {
+                    return mma_result( false, 'Geen rechten voor dit post type.' );
+                }
                 $status = (string) ( $input['status'] ?? 'any' );
                 $args   = [
                     'post_type'      => $type,
@@ -602,6 +605,7 @@ add_action( 'wp_abilities_api_init', function () {
                     'posts_per_page' => max( 1, min( 300, (int) ( $input['limit'] ?? 100 ) ) ),
                     'orderby'        => [ 'menu_order' => 'ASC', 'title' => 'ASC' ],
                     'no_found_rows'  => false,
+                    'perm'           => 'readable',
                 ];
                 if ( isset( $input['parent_id'] ) ) {
                     $args['post_parent'] = (int) $input['parent_id'];
@@ -610,7 +614,8 @@ add_action( 'wp_abilities_api_init', function () {
                     $args['s'] = (string) $input['search'];
                 }
                 $q    = new WP_Query( $args );
-                $list = array_map( function ( $p ) { return mma_page_info( $p, false ); }, $q->posts );
+                $readable = array_filter( $q->posts, function ( $p ) { return current_user_can( 'read_post', $p->ID ); } );
+                $list     = array_values( array_map( function ( $p ) { return mma_page_info( $p, false ); }, $readable ) );
                 return mma_result( true, count( $list ) . ' van ' . $q->found_posts . '.', [ 'items' => $list ] );
             }
 
@@ -821,9 +826,12 @@ add_action( 'wp_abilities_api_init', function () {
         'output_schema'       => $out,
         'permission_callback' => function ( $input ) {
             $id = (int) ( $input['post_id'] ?? 0 );
-            if ( ! $id && ! empty( $input['revision_id'] ) ) {
+            if ( ! empty( $input['revision_id'] ) ) {
                 $rev = mma_get_revision( $input['revision_id'] );
-                $id  = $rev ? (int) $rev->post_parent : 0;
+                if ( ! $rev || ( $id && (int) $rev->post_parent !== $id ) ) {
+                    return false;
+                }
+                $id = (int) $rev->post_parent;
             }
             return $id ? current_user_can( 'edit_post', $id ) : false;
         },

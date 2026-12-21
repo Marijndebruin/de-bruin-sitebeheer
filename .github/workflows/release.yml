@@ -1,0 +1,48 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versie in de header moet bij de tag passen
+        run: |
+          kop() { grep -m1 -E "^\s*\*\s*$1:" de-bruin-sitebeheer.php | sed -E "s/^\s*\*\s*$1:\s*//" | tr -d '\r'; }
+          versie=$(kop 'Version')
+          test "v$versie" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME past niet bij Version: $versie"; exit 1; }
+          {
+            echo "VERSIE=$versie"
+            echo "REQUIRES=$(kop 'Requires at least')"
+            echo "REQUIRES_PHP=$(kop 'Requires PHP')"
+            echo "TESTED=$(kop 'Tested up to')"
+          } >> "$GITHUB_ENV"
+
+      - name: PHP-syntax controleren
+        run: find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l
+
+      - name: Zip en update.json bouwen
+        run: |
+          bash scripts/build-zip.sh
+          awk -v v="$VERSIE" '$0 ~ "^## " v "( |$)" {f=1; next} /^## /{f=0} f' CHANGELOG.md > dist/notes.md
+          test -s dist/notes.md || { echo "Geen sectie '## $VERSIE' in CHANGELOG.md"; exit 1; }
+          jq -n \
+            --arg version "$VERSIE" \
+            --arg package "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/de-bruin-sitebeheer.zip" \
+            --arg requires "$REQUIRES" --arg requires_php "$REQUIRES_PHP" --arg tested "$TESTED" \
+            --rawfile changelog dist/notes.md \
+            '{version: $version, package: $package, requires: $requires, requires_php: $requires_php, tested: $tested, changelog: $changelog}' \
+            > dist/update.json
+          cat dist/update.json
+
+      - name: Release maken
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/de-bruin-sitebeheer.zip dist/update.json --title "$GITHUB_REF_NAME" --notes-file dist/notes.md

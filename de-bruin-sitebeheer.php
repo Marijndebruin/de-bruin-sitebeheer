@@ -1,16 +1,77 @@
 <?php
 /**
- * Plugin Name: My MCP Abilities
- * Description: Registers custom MCP abilities for SEO, content, YOOtheme and site maintenance via the WordPress Abilities API. Used on nogarette.nl and valleedelignac.com.
- * Version:     1.6.2
+ * Plugin Name: De Bruin Sitebeheer
+ * Plugin URI:  https://github.com/Marijndebruin/de-bruin-sitebeheer
+ * Description: Laat Claude via de MCP Adapter aan de site werken: pagina's, SEO, YOOtheme, menu's, media, redirects, caches en backups. In gebruik op valleedelignac.com, nogarette.nl en dutchartoriginals.nl.
+ * Version:     1.7.0
  * Requires at least: 6.9
  * Requires PHP: 8.1
+ * Tested up to: 7.2
+ * Update URI:  https://github.com/Marijndebruin/de-bruin-sitebeheer
  * Author:      Marijn
  * License:     GPL-2.0-or-later
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
     exit;
+}
+
+define( 'DBS_PLUGIN_FILE', __FILE__ );
+
+/**
+ * Object-level check for abilities that take a post_id. An unknown ID falls back to
+ * the generic capability, so the ability itself can answer "niet gevonden".
+ */
+if ( ! function_exists( 'mma_can_edit_input_post' ) ) {
+    function mma_can_edit_input_post( $input, $key = 'post_id' ) {
+        $id = (int) ( $input[ $key ] ?? 0 );
+        if ( $id && get_post( $id ) ) {
+            return current_user_can( 'edit_post', $id );
+        }
+        return current_user_can( 'edit_posts' );
+    }
+}
+
+/** Publishing, private and scheduled posts need the post type's publish capability. */
+if ( ! function_exists( 'mma_can_set_status' ) ) {
+    function mma_can_set_status( $post_type, $status ) {
+        if ( ! in_array( $status, [ 'publish', 'private', 'future' ], true ) ) {
+            return true;
+        }
+        $pto = get_post_type_object( $post_type );
+        return $pto && current_user_can( $pto->cap->publish_posts );
+    }
+}
+
+/**
+ * YOOtheme renders builder props without escaping, so users without unfiltered_html
+ * get every string run through kses and script URLs removed.
+ */
+if ( ! function_exists( 'mma_sanitize_builder_value' ) ) {
+    function mma_sanitize_builder_value( $value ) {
+        if ( current_user_can( 'unfiltered_html' ) ) {
+            return $value;
+        }
+        return mma_kses_deep( $value );
+    }
+
+    function mma_kses_deep( $value ) {
+        if ( is_array( $value ) ) {
+            foreach ( $value as $k => $v ) {
+                $value[ $k ] = mma_kses_deep( $v );
+            }
+            return $value;
+        }
+        if ( ! is_string( $value ) ) {
+            return $value;
+        }
+        $value   = wp_kses_post( $value );
+        $compact = strtolower( preg_replace( '~[\x00-\x20]+~', '', html_entity_decode( $value, ENT_QUOTES | ENT_HTML5 ) ) );
+        if ( preg_match( '~^(javascript|vbscript):|^data:text/html~', $compact ) ) {
+            return '';
+        }
+        return $value;
+    }
 }
 
 /**
@@ -61,6 +122,7 @@ if ( ! function_exists( 'ng_save_builder_json' ) ) {
         if ( ! isset( $builder_json['children'] ) || ! is_array( $builder_json['children'] ) ) {
             return new WP_Error( 'invalid_root', 'Root node mist een geldige "children" array.' );
         }
+        $builder_json = mma_sanitize_builder_value( $builder_json );
 
         $encoded = wp_json_encode( $builder_json, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
         if ( false === $encoded ) {
@@ -427,7 +489,7 @@ add_action( 'wp_abilities_api_init', function () {
                 'message' => [ 'type' => 'string' ],
             ],
         ],
-        'permission_callback' => function () { return current_user_can( 'edit_posts' ); },
+        'permission_callback' => function ( $input ) { return mma_can_edit_input_post( $input ); },
         'execute_callback' => function ( $input ) {
             $post_id = intval( $input['post_id'] );
             if ( ! get_post( $post_id ) ) {
@@ -482,7 +544,13 @@ add_action( 'wp_abilities_api_init', function () {
                 'message' => [ 'type' => 'string' ],
             ],
         ],
-        'permission_callback' => function () { return current_user_can( 'edit_posts' ); },
+        'permission_callback' => function ( $input ) {
+            if ( ! mma_can_edit_input_post( $input ) ) {
+                return false;
+            }
+            $post = get_post( (int) ( $input['post_id'] ?? 0 ) );
+            return ! $post || empty( $input['post_status'] ) || mma_can_set_status( $post->post_type, $input['post_status'] );
+        },
         'execute_callback' => function ( $input ) {
             $post_id = intval( $input['post_id'] );
             if ( ! get_post( $post_id ) ) {
@@ -532,7 +600,13 @@ add_action( 'wp_abilities_api_init', function () {
                 'message'  => [ 'type' => 'string' ],
             ],
         ],
-        'permission_callback' => function () { return current_user_can( 'publish_posts' ); },
+        'permission_callback' => function ( $input ) {
+            $pto = get_post_type_object( $input['post_type'] ?? 'post' );
+            if ( ! $pto || ! current_user_can( $pto->cap->create_posts ) ) {
+                return false;
+            }
+            return mma_can_set_status( $pto->name, $input['post_status'] ?? 'draft' );
+        },
         'execute_callback' => function ( $input ) {
             $post_id = wp_insert_post( [
                 'post_title'   => sanitize_text_field( $input['post_title'] ),
@@ -587,13 +661,19 @@ add_action( 'wp_abilities_api_init', function () {
                 ],
             ],
         ],
-        'permission_callback' => function () { return current_user_can( 'edit_posts' ); },
+        'permission_callback' => function ( $input ) {
+            $pto = get_post_type_object( $input['post_type'] ?? 'post' );
+            return $pto && current_user_can( $pto->cap->edit_posts );
+        },
         'execute_callback' => function ( $input ) {
             $posts = get_posts( [
                 'numberposts' => $input['numberposts'] ?? 10,
                 'post_status' => $input['post_status'] ?? 'publish',
                 'post_type'   => $input['post_type'] ?? 'post',
+                'perm'        => 'readable',
             ] );
+            // perm=readable only covers private posts; drafts of others need this check.
+            $posts = array_values( array_filter( $posts, function ( $p ) { return current_user_can( 'read_post', $p->ID ); } ) );
             return array_map( function ( $post ) {
                 return [
                     'ID'               => $post->ID,
@@ -638,7 +718,7 @@ add_action( 'wp_abilities_api_init', function () {
                 'meta_keys'  => [ 'type' => 'object' ],
             ],
         ],
-        'permission_callback' => function () { return current_user_can( 'edit_posts' ); },
+        'permission_callback' => function ( $input ) { return mma_can_edit_input_post( $input ); },
         'execute_callback' => function ( $input ) {
             $post_id = (int) $input['post_id'];
             $post    = get_post( $post_id );
@@ -695,7 +775,7 @@ add_action( 'wp_abilities_api_init', function () {
                 'yootheme_blocks'    => [ 'type' => 'array' ],
             ],
         ],
-        'permission_callback' => function () { return current_user_can( 'edit_posts' ); },
+        'permission_callback' => function ( $input ) { return mma_can_edit_input_post( $input ); },
         'execute_callback' => function ( $input ) {
             $post_id = (int) $input['post_id'];
             $post    = get_post( $post_id );
@@ -758,7 +838,7 @@ add_action( 'wp_abilities_api_init', function () {
                 'parse_error'   => [ 'type' => 'string' ],
             ],
         ],
-        'permission_callback' => function () { return current_user_can( 'edit_posts' ); },
+        'permission_callback' => function ( $input ) { return mma_can_edit_input_post( $input ); },
         'execute_callback' => function ( $input ) {
             $post_id = (int) $input['post_id'];
             $post    = get_post( $post_id );
@@ -844,7 +924,7 @@ add_action( 'wp_abilities_api_init', function () {
                 return [ 'success' => false, 'post_id' => $post_id, 'message' => 'Post niet gevonden.' ];
             }
 
-            $builder_json = $input['builder_json'];
+            $builder_json = mma_sanitize_builder_value( $input['builder_json'] );
             if ( is_array( $builder_json ) && empty( $builder_json['version'] ) && function_exists( 'mma_yt_theme_version' ) && mma_yt_theme_version() ) {
                 $builder_json = [ 'type' => $builder_json['type'] ?? null, 'version' => mma_yt_theme_version() ] + $builder_json;
             }
@@ -921,7 +1001,7 @@ add_action( 'wp_abilities_api_init', function () {
                 'sections' => [ 'type' => 'array' ],
             ],
         ],
-        'permission_callback' => function () { return current_user_can( 'edit_posts' ); },
+        'permission_callback' => function ( $input ) { return mma_can_edit_input_post( $input ); },
         'execute_callback' => function ( $input ) {
             $post_id = (int) $input['post_id'];
             $post    = get_post( $post_id );
@@ -1212,4 +1292,7 @@ require_once __DIR__ . '/includes/builder.php';
 
 // v1.6.0: page actions, revisions, media search, menus, SEO overview.
 require_once __DIR__ . '/includes/site.php';
+
+// v1.7.0: update notices from the GitHub releases.
+require_once __DIR__ . '/includes/updater.php';
 

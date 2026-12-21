@@ -93,7 +93,7 @@ function mma_search_args( $input ) {
     }
     $args = [
         'search'  => $search,
-        'replace' => isset( $input['replace'] ) ? (string) $input['replace'] : '',
+        'replace' => isset( $input['replace'] ) ? mma_sanitize_builder_value( (string) $input['replace'] ) : '',
         'regex'   => ! empty( $input['regex'] ),
         'ci'      => ! empty( $input['case_insensitive'] ),
     ];
